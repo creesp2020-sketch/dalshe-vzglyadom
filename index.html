@@ -437,7 +437,7 @@ html:not(.viewing) .movie{touch-action:pan-y pinch-zoom}
  .colophon{margin-top:.6cqw}
  .stage-light{padding-block:2.8svh 3.2svh}
 }
-@media(max-width:640px) and (orientation:portrait){
+@media (max-width:479px) and (orientation:portrait), (max-width:640px) and (max-aspect-ratio:2/3){
  .book-title{font-size:19.1cqw;top:1.5cqw;left:4.3%}
  .book-title em{font-size:1.29em;margin-left:10cqw}
  .book-title i{width:14cqw;margin-left:3cqw}
@@ -456,7 +456,7 @@ html:not(.viewing) .movie{touch-action:pan-y pinch-zoom}
  .opening .original img{max-height:min(45cqw,calc(100svh - 148px))}
  .opening.spread .book-title{opacity:0;visibility:hidden}
 }
-@media(max-width:640px) and (orientation:portrait){
+@media (max-width:479px) and (orientation:portrait), (max-width:640px) and (max-aspect-ratio:2/3){
  .originals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:4cqw 2.8cqw;inset:1% 5%}
  .original{min-height:0;min-width:0;height:100%;width:100%;position:relative}
  .original img{height:100%;max-height:100%}
@@ -473,7 +473,7 @@ html:not(.viewing) .movie{touch-action:pan-y pinch-zoom}
  .original img{height:calc(100% - 1.3rem)}
  .original span{position:static;align-self:start;margin-top:5px;padding:0}
 }
-@media(max-width:640px) and (orientation:portrait){
+@media (max-width:479px) and (orientation:portrait), (max-width:640px) and (max-aspect-ratio:2/3){
  .originals{grid-template-columns:1.26fr 1fr}
  .original img{width:auto;height:auto;max-width:100%;max-height:calc(100% - 1.3rem)}
  .original span,.original:first-child span{align-self:center;background:none;color:inherit}
@@ -648,6 +648,14 @@ html:not(.viewing) .movie{touch-action:pan-y pinch-zoom}
 @media(max-width:470px) and (orientation:landscape){
  .opening .author{display:flex;flex:1 0 100%;order:3;flex-direction:row;justify-content:space-between}
  .opening .colophon{flex-wrap:wrap}
+}
+@media(min-width:360px) and (max-width:640px) and (max-aspect-ratio:2/3){
+ .opening{width:min(100%,max(90%,calc((100svh - 150px)*.63)))}
+ .opening .author{font-size:clamp(12.5px,3.54cqw,16px)}
+}
+@media(min-width:360px) and (max-width:479px) and (min-aspect-ratio:8/15) and (orientation:portrait){
+ .mast{padding-top:max(5px,env(safe-area-inset-top));padding-bottom:5px}
+ .opening .author{padding-top:8px;margin-top:3px}
 }
 
 
@@ -1227,7 +1235,7 @@ const processes=[walkway,crossing,roundTurn,well,doorway,beams,audience,books,pa
 const dimPhoto=n=>[4,7,8].includes(n)?[1280,853]:[1,10,13,14,17,18].includes(n)?[960,1280]:[853,1280];
 const rect=(x,y,w,h)=>'M'+x+' '+y+'h'+w+'v'+h+'h-'+w+'Z';
 const ink='grayscale(1) contrast(1.09)',silver='grayscale(1) contrast(1.14) brightness(1.08)',neutral='saturate(.75) contrast(1.03)';
-const pocket=matchMedia('(max-width: 640px) and (orientation: portrait)');
+const pocket=matchMedia('(max-width:479px) and (orientation:portrait), (max-width:640px) and (max-aspect-ratio:2/3)');
 const widePage=matchMedia('(min-aspect-ratio: 3/2) and (min-width:800px), (min-aspect-ratio: 3/2) and (max-height:520px)');
 const portraitBox=[[960, 1580], [960, 1170], [960, 1180], [960, 1180], [960, 1270], [960, 1180], [960, 1190], [960, 1170], [960, 1180]];
 function paintSheet(s,i){
