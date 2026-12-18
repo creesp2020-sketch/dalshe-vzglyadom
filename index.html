@@ -567,16 +567,16 @@ html:not(.viewing) .movie{touch-action:pan-y pinch-zoom}
 }
 @supports(animation-timeline:view()){
  @media(prefers-reduced-motion:no-preference){
- .artwork :is(.trace-short,.trace-long,.sash-l,.sash-r){
+ .artwork :is(.trace-short,.trace-long){
    animation:ghost-shift 1ms linear both;
    animation-timeline:--leaf;animation-range:entry 0% exit 100%;
  }
  .trace-long{--move-x:-58px}
  .trace-short{--move-x:-24px}
- .sash-l{--move-x:34px}
- .sash-r{--move-x:-34px}
  }
 }
+/* Подсветка отдельных вырезок нарушает цельность неподвижного коллажа. */
+:is(.threshold,.library) .print:not(:focus-visible){transition:none;filter:none}
 
 
 .author,.info-author{display:flex;align-items:baseline;gap:1em;font-size:clamp(14px,1.08cqw,20px);letter-spacing:-.02em;font-weight:470}
@@ -1379,7 +1379,7 @@ function doorway({print,portrait,shape,W}){
  const rails='M199 133Q602 84 1280 60V176Q829 169 199 189ZM201 620L1003 521V535Q494 646 202 658Z';
  const plum='saturate(.89) contrast(1.05) brightness(1.02)';
  const bw='grayscale(1) contrast(1.15) brightness(.94)';
- // Положение створок задаётся от их внутренней кромки, стекло вырезано отдельно.
+ // Створки, стекло и отражение привязаны к одному неподвижному проёму.
  const z=portrait?1.32:1.393,top=portrait?284:169,mid=W/2,slot=portrait?157:179;
  const xL=mid-slot-466*z,xR=mid+slot-466*z,y=top-714*z;
  const hall=portrait?[135,65,.72]:[424,49,.783];
@@ -1397,15 +1397,15 @@ function doorway({print,portrait,shape,W}){
  }
  // Слабое отражение на полу плотно примыкает к порогу.
  const glass='M435 802C398 895 403 1013 438 1102Z',glassR='M490 803C531 890 525 1017 494 1099Z';
- const reflection=(x,mask,move)=>{
-  print(10,x,y+2424*z,z,mask,{filter:neutral,flipY:true,fade:[0,1094,0,1212,0,.4],pass:true,move});
+ const reflection=(x,mask)=>{
+  print(10,x,y+2424*z,z,mask,{filter:neutral,flipY:true,fade:[0,1094,0,1212,0,.4],pass:true});
  };
- reflection(xL,left,'sash-l');reflection(xR,right,'sash-r');
- print(10,xL,y,z,left,{filter:plum,move:'sash-l'});
- print(10,xR,y,z,right,{filter:plum,duplicate:true,move:'sash-r'});
- print(10,xL,y,z,glass,{opacity:.22,filter:ink,move:'sash-l',duplicate:true});
- print(10,xR,y,z,glassR,{opacity:.22,filter:ink,move:'sash-r',duplicate:true});
- print(10,xR,y,z,handle,{filter:plum,duplicate:true,move:'sash-r'});
+ reflection(xL,left);reflection(xR,right);
+ print(10,xL,y,z,left,{filter:plum});
+ print(10,xR,y,z,right,{filter:plum,duplicate:true});
+ print(10,xL,y,z,glass,{opacity:.22,filter:ink,duplicate:true});
+ print(10,xR,y,z,glassR,{opacity:.22,filter:ink,duplicate:true});
+ print(10,xR,y,z,handle,{filter:plum,duplicate:true});
 }
 // Первый ряд. Огни из зала уходят в глубину. Ряды кресел обрываются
 // вокруг спинки одного жёлтого стула из следующей фотографии.
@@ -1504,37 +1504,117 @@ function beams({print,shape,portrait}){
  print(12,800,-22,.745,rig,{filter:a,flipX:true,duplicate:true});
  print(12,800,-22,.745,rig,{filter:a,duplicate:true});
 }
-// V. Фотографии внутри фотографий. На полке в четырёх рамах появляются
-// сделанные по дороге снимки. У каждого свой наклон и масштаб.
-function books({print,shape,portrait}){
- const desk=portrait?[-62,326,.83]:[156,34,.997],ledge=portrait?[41,13,.644]:[76,22,.771],plant=portrait?[352,32,.757]:[787,-31,.864];
- const frames='M307 520L335 409L436 408L409 524ZM461 524L489 407L601 407L573 526ZM625 528L653 374L755 372L728 529ZM789 531L818 406L951 405L920 534Z';
+// V. У стола. Фрагменты фотографии №13. Обрезанные кромки и
+// закрытые передним рядом ножки взяты с соседних участков того же снимка.
+function books({print,shape,portrait,defs,group,W}){
+ const ledge=portrait?[81,-5,.673]:[155,-26,.707];
+ const plant=portrait?[397,19,.785]:[793,-26,.773];
  const shelf='M0 769L92 736L100 690L247 643L250 666L301 652L313 626L466 563L583 568L639 585L640 607L684 605L694 617L759 611L767 625L815 620L835 631L873 629L883 641L933 632L936 644H960V1023H0Z';
  const col='M87 256Q126 232 224 254L222 1148Q213 1182 85 1170Z';
- const table='M0 519L960 537V966L0 966Z';
- const leaves='M339 936Q345 886 393 873Q410 865 425 852L413 839L391 830L365 833Q368 817 392 821Q413 824 424 815L429 807L444 802L456 809L453 820L440 833L459 861L477 894Q515 909 533 847L554 850L557 835L569 834L576 848L598 860L614 879L605 902L637 914L653 1008L612 1002L588 958L552 945L527 970L516 988L509 977L482 987L441 1020L418 1030Q404 1027 410 1008L418 985L403 971L391 979L376 985L368 983L358 995L344 987L362 954L391 943L379 921L358 918Z';
- print(14,...ledge,rect(0,0,960,portrait?1190:1048),{filter:'grayscale(1) brightness(1.08)'});
- print(15,...plant,rect(0,portrait?66:61.5,853,portrait?1124:1128.5),{filter:neutral});
- print(15,...(portrait?[658,32,.757]:[1105,-31,.864]),col,{flipX:true,pass:true,opacity:.42,filter:ink});
- print(13,...desk,rect(148,179,812,361),{filter:ink,fade:[0,210,0,532,0,.26],pass:true});
- print(14,...ledge,portrait?shelf.replace('V1023','V1189'):shelf,{duplicate:true,filter:'grayscale(1) brightness(1.9)'});
- print(15,...plant,col,{filter:neutral,duplicate:true});
- print(13,...desk,portrait?'M125 520L960 537V962L125 962Z':table,{filter:'saturate(1.01) contrast(1.03)'});
- print(13,...desk,frames,{filter:neutral,duplicate:true});
- print(15,...plant,leaves,{filter:neutral,duplicate:true});
- // Скошенные паспарту из исходной фотографии.
- const cameo=(n,l,t,w,h,dx,cut)=>{
-  const crop=n===8?619:0,ww=n===8?573:dimPhoto(n)[0],z=w/ww;
-  const [ax,ay,k]=desk;
-  const xx=ax+k*l,yy=ay+k*t;
-  const m='matrix('+[z*k,0,dx*k*z/h,z*k,xx-z*k*crop-dx*k*z*cut/h,yy-z*k*cut].join(' ')+')';
-  print(n,0,0,1,rect(crop,cut,ww,h/z),{matrix:m,filter:n===8?'saturate(.85)':ink,opacity:.95,duplicate:true})
+ const paper='grayscale(1) brightness(1.08)';
+ const wall=portrait?rect(0,0,960,1108):rect(0,0,960,964);
+ const room=portrait?rect(0,0,613,1082):rect(0,66,853,1024);
+ const windowClip=sv(defs,'clipPath',{id:'deskRoom'});
+ sv(windowClip,'path',{d:portrait?'M0 19H960V761L0 743Z':'M0 25H1600V633L0 617Z'});
+ const into=group({'clip-path':'url(#deskRoom)'});
+ print(14,...ledge,wall,{into,filter:paper});
+ print(15,...plant,room,{into,filter:neutral});
+ print(15,...(portrait?[703,19,.785]:[1074,-26,.773]),col,{into,flipX:true,pass:true,opacity:.36,filter:ink});
+ print(14,...ledge,shelf.replace('V1023',portrait?'V1108':'V964'),{into,duplicate:true,filter:'grayscale(1) brightness(1.73)'});
+ print(15,...plant,col,{into,filter:neutral,duplicate:true});
+ // В плане столешницы масштаб по глубине и длине выбирается раздельно.
+ const dx=portrait?.602:1,dy=portrait?.92:1,base=portrait?745:620;
+ const at=(x,y)=>[W/2+(x-800)*dx,base+(y-620)*dy];
+ const align=(x,y,sx=1,sy=sx)=>'translate('+x+' '+y+') scale('+sx+' '+sy+')';
+ const wood='saturate(.89) contrast(1.025)';
+ const flat='saturate(.95) contrast(1.025) brightness(1.035)';
+ const table=group({transform:align(...at(0,0),dx,dy)});
+ const shade=sv(defs,'radialGradient',{id:'deskShade'});
+ sv(shade,'stop',{offset:0,'stop-color':'#19130f','stop-opacity':.91});
+ sv(shade,'stop',{offset:1,'stop-color':'#19130f','stop-opacity':0});
+ const shadow=(layer,cx,cy,rx,ry,opacity=.3)=>sv(layer,'ellipse',{cx,cy,rx,ry,opacity,fill:'url(#deskShade)','pointer-events':'none'});
+ // Три пары точек задают плоскость фрагмента, четвёртая задаётся параллельными рёбрами.
+ const strip=(layer,source,target,filter=wood)=>{
+  const [x,y,a,b,c,d]=source,[X,Y,A,B,C,D]=target;
+  const det=(a-x)*(d-y)-(c-x)*(b-y);
+  const xx=((A-X)*(d-y)-(C-X)*(b-y))/det,yx=((B-Y)*(d-y)-(D-Y)*(b-y))/det;
+  const xy=((a-x)*(C-X)-(c-x)*(A-X))/det,yy=((a-x)*(D-Y)-(c-x)*(B-Y))/det;
+  const matrix='matrix('+[xx,yx,xy,yy,X-xx*x-xy*y,Y-yx*x-yy*y].join(' ')+')';
+  const cut='M'+x+' '+y+'L'+a+' '+b+'L'+(a+c-x)+' '+(b+d-y)+'L'+c+' '+d+'Z';
+  print(13,0,0,1,cut,{matrix,into:layer,filter,duplicate:true})
  };
- cameo(1,357,432,51,59,-14,69);
- cameo(6,508,433,61,62,-14,232);
- cameo(8,675,401,53,77,-14,5);
- cameo(11,838,431,94,71,-18,130);
+ // Вырезы между ножками остаются сквозными. На проходящей за ними
+ // фотографии видны книги и дерево, ниже её края — бумага.
+ const foot=(x,y,X,Y,w,far)=>{
+  shadow(table,X+w*.52,Y,w*1.63,6,.38);
+  shadow(table,X+w*.52,Y,w*.82,3,.78);
+  shadow(table,X+w*.52-9,Y+2,w*2.15,10,.13);
+  const face=far?'saturate(.6) brightness(.66)':'saturate(.82) brightness(1.03)';
+  strip(table,[708,750,734,750,717,819],[x,y,x+w,y+1,X,Y],face);
+ };
+ foot(475,592,460,809,28,true);
+ foot(1439,628,1489,904,30,true);
+ foot(127,632,78,927,37,false);
+ foot(1123,694,1173,998,43,false);
+ // Царги, фаска и поверхность используют разные участки дерева.
+ strip(table,[402,702,673,718,402,726],[85,625,1219,681,87,653]);
+ strip(table,[770,725,943,705,770,748],[1216,681,1518,627,1217,709]);
+ strip(table,[395,699.4,680,715.9,395,706.7],[40,618.8,1236,678.5,40,630.3]);
+ strip(table,[766,720.8,950,700.5,766,729.5],[1234.5,678.5,1555,621.3,1234.5,690]);
+ print(13,0,0,1,'M40 671L276 628L958 673.7L764 721L40 671.9Z',{matrix:'matrix(1.65 0 0 1.2 -25.5 -184.7)',into:table,filter:flat});
+ // Четыре оттиска опираются на поверхность. Отражения ограничены
+ // короткой полоской сразу под нижним кантом каждой рамки.
+ const mount=(n,frame,l,r,b,inner,where)=>{
+  const f=portrait?.832:1.215;
+  const [x,y]=at(...where);
+  const [u,v,w,h,skew,cut]=inner;
+  const originX=x-f*(l+r)/2,originY=y-f*b;
+  const plate=group({transform:align(originX,originY,f)});
+  shadow(plate,(l+r)/2,b+.5,(r-l)*.74,4.7,.76);
+  print(13,0,b*2+2,1,frame,{into:plate,filter:ink,flipY:true,fade:[0,b-29,0,b,0,.26],duplicate:true,pass:true});
+  print(13,0,0,1,frame,{into:plate,filter:neutral,duplicate:true});
+  const start=n===8?670:0,ww=n===8?459:dimPhoto(n)[0],z=w/ww;
+  const m='matrix('+[z,0,skew*z/h,z,u-z*start-skew*z*cut/h,v-z*cut].join(' ')+')';
+  print(n,0,0,1,rect(start,cut,ww,h/z),{into:plate,matrix:m,filter:n===8?'saturate(.8)':ink,opacity:.95,duplicate:true})
+ };
+ mount(1,'M307 519L335 409L436 408L409 522Z',307,409,522,[357,432,51,59,-14,69],[497,590]);
+ mount(6,'M461 522L489 407L601 407L573 526Z',461,573,526,[508,433,61,62,-14,232],[728,602]);
+ mount(8,'M625 527L653 374L755 372L728 529Z',625,728,529,[674,402,52,92,-15,4],[963,614]);
+ mount(11,'M789 530L818 406L951 405L920 534Z',789,920,534,[839,429,82,73,-17,130],[1203,626]);
+ // Два стула из первого ряда. Для нижних секций тонких ножек
+ // подставлена открытая часть той же металлической трубки.
+ const chrome=[126.7,849,135.1,849,104.1,949];
+ const leg=(layer,x,y,X,Y,width,bright)=>{
+  shadow(layer,X,Y,width*3.1,3.8,.46);
+  shadow(layer,X,Y,width*1.1,2.1,.78);
+  strip(layer,chrome,[x-width*.5,y,x+width*.5,y,X-width*.5,Y],'grayscale(.86) brightness('+bright+')');
+  sv(layer,'path',{d:'M'+(X-width/2-.2)+' '+(Y-3)+'h'+(width+.4)+'v3q'+(-width/2)+' 2 '+(-width-.4)+' 0Z',fill:'#242322','pointer-events':'none'})
+ };
+ const seats=portrait?.856:1.065;
+ const chair=(cx,cy,scale,x,y)=>group({transform:align(cx-scale*x,cy-scale*y,scale)});
+ const tubes='M402 876L411 848Q416 838 424 849Q429 859 426 886L416 886Q419 861 416 858L409 887Q399 891 402 876ZM525 852Q552 852 555 881L547 881Q546 861 525 855Z';
+ const seat='M286 696Q311 698 342 699C392 702 406 793 433 830Q449 831 479 836L534 840Q553 841 547 848Q543 852 523 853L426 870L424 856Q417 845 411 860L403 876Q371 877 341 866C328 857 306 836 303 804C298 756 293 724 286 700Z';
+ const front='M402 830Q419 840 449 838L528 840Q550 841 547 848Q543 852 523 853L426 870L424 856Q417 845 411 860L405 870L400 864Z';
+ const navy='M99 682Q137 681 155 684C200 691 204 796 230 816Q239 822 252 823L242 844L219 851L139 835Q131 838 121 830L113 827C99 788 101 733 99 682Z';
+ const makeSeat=(cx,cy,s,dark)=>{
+  const cut=chair(...at(cx,cy),s,382,695);
+  shadow(cut,404,1017,203,32,.082);
+  leg(cut,319,827,281,1009,7.4,.61);
+  leg(cut,462,851,475,978,6.7,.64);
+  leg(cut,551.4,879,586,1018,7.85,.84);
+  leg(cut,421,880,410,1048,9.6,.94);
+  if(dark){
+   print(13,191,19,1,navy,{into:cut,filter:'saturate(.42) brightness(1.14)',duplicate:true});
+   print(13,0,0,1,front,{into:cut,filter:'grayscale(1) brightness(.265)',duplicate:true})
+  }else{
+   print(13,0,0,1,seat,{into:cut,filter:'saturate(1.06) contrast(1.04) brightness(1.09)',duplicate:true})
+  }
+  print(13,0,0,1,tubes,{into:cut,filter:'grayscale(.9) contrast(1.06)',duplicate:true});
+ };
+ makeSeat(353,606,seats*.958,true);
+ makeSeat(837,661,seats,false);
 }
+
 // VI. Общий переплёт окна. За матовым стеклом виден коридор с первого кадра.
 function panes({print,shape,portrait}){
  const seats=[461,24,.753],far=[56,63,.666],snow=[932,257,.626];
