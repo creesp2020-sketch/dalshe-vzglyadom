@@ -518,11 +518,12 @@ html:not(.viewing) .movie{touch-action:pan-y pinch-zoom}
 .contact-link svg{display:none}
 .byline,.range{font-size:clamp(12px,.9vw,16px)}
 .decompose,.shortcuts button{min-height:44px}
-.leaf:not(.opening) .paper{content-visibility:auto}
+.album{overflow-anchor:none}
+.paper{contain:layout}
 .leaf-name{font-size:clamp(17px,1.37cqw,26px)}
 .print{will-change:auto}
-.artwork{overflow:hidden}
-.paper{position:relative}
+.paper>.artwork{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+.paper{position:relative;width:100%;min-width:0}
 .leaf{scroll-margin-block:4vh}
 @media(min-aspect-ratio:3/2) and (min-width:800px){
  .leaf:not(.opening){max-width:min(2120px,137svh)}
@@ -559,9 +560,9 @@ html:not(.viewing) .movie{touch-action:pan-y pinch-zoom}
  .leaf-name{font-size:15px}
 }
 @media(max-height:520px) and (orientation:landscape){
- .leaf:not(.opening){width:min(96vw,128dvh)}
- .leaf+.leaf{margin-top:12dvh}
- .stage-light{padding-block:4vh}
+ .leaf:not(.opening){width:min(96vw,128svh)}
+ .leaf+.leaf{margin-top:12svh}
+ .stage-light{padding-block:4svh}
  .mast{padding-block:4px}
  .movie{--g:max(4vw,env(safe-area-inset-left),env(safe-area-inset-right))}
 }
@@ -571,12 +572,13 @@ html:not(.viewing) .movie{touch-action:pan-y pinch-zoom}
    animation:ghost-shift 1ms linear both;
    animation-timeline:--leaf;animation-range:entry 0% exit 100%;
  }
- .trace-long{--move-x:-58px}
- .trace-short{--move-x:-24px}
+ .trace-long{--move-x:-28px}
+ .trace-short{--move-x:-12px}
  }
 }
 /* Подсветка отдельных вырезок нарушает цельность неподвижного коллажа. */
-:is(.threshold,.library) .print:not(:focus-visible){transition:none;filter:none}
+.artwork .print:not(:focus-visible){transition:none;filter:none}
+
 
 
 .author,.info-author{display:flex;align-items:baseline;gap:1em;font-size:clamp(14px,1.08cqw,20px);letter-spacing:-.02em;font-weight:470}
@@ -627,6 +629,27 @@ html:not(.viewing) .movie{touch-action:pan-y pinch-zoom}
 @media (min-width:641px) and (max-width:820px) and (orientation:portrait){
  .opening .author{font-size:16px}
 }
+/* Обложка на небольших горизонтальных экранах, в том числе в Safari. */
+@media (max-width:799px) and (min-aspect-ratio:3/2) and (max-height:520px){
+ .opening{width:min(97%,max(432px,calc((100svh - 96px)*1.96)))}
+ .mast{width:min(100%,max(520px,calc((100svh - 96px)*1.96)));padding-block:3px}
+ .opening .book-title{font-size:10.35cqw;top:2.1cqw}
+ .opening .book-title i{width:9cqw}
+ .opening .book-title em{font-size:1.28em}
+ .opening .colophon{margin-top:0;width:95%;flex-wrap:nowrap}
+ .opening .author{order:initial;flex:0 1 auto;padding:0;border:0;margin:0;gap:2px;line-height:1.2;flex-direction:column;align-items:center;font-size:12px}
+ .opening .leaf-name,.opening .decompose{font-size:13px}
+ .opening .folio-line{gap:1.2vw}
+ .opening .range{font-size:10.5px}
+ .opening .originals{top:0}
+ .opening.spread .book-title{visibility:hidden;opacity:0}
+ .opening .original img{max-height:min(42cqw,calc(100svh - 120px))}
+}
+@media(max-width:470px) and (orientation:landscape){
+ .opening .author{display:flex;flex:1 0 100%;order:3;flex-direction:row;justify-content:space-between}
+ .opening .colophon{flex-wrap:wrap}
+}
+
 
 </style>
 </head>
@@ -1122,16 +1145,56 @@ function initAlbum(){
  const io='IntersectionObserver' in window?new IntersectionObserver(entries=>{for(const r of entries){r.target.classList.toggle('near',r.isIntersecting)}},{rootMargin:'75% 0px'}):null;
  for(const leaf of sheets){if(io)io.observe(leaf);else leaf.classList.add('near')}
  sheets.forEach((s,i)=>drawLeaf(s,i));
- function newFormat(){
-  const target=leafOrigin?.closest('.leaf'),number=leafOrigin?.dataset.shot;
-  const beyond=atCinema();
-  const before=sheets.find(el=>el.getBoundingClientRect().bottom>=0);
-  const local=before?-before.getBoundingClientRect().top/before.offsetHeight:0;
-  sheets.forEach((s,i)=>paintSheet(s,i));
-  if(leafOrigin&&!leafOrigin.isConnected)leafOrigin=target?.querySelector('[role=button][data-shot="'+number+'"]')||target?.querySelector('.decompose');
-  if(beyond&&frame===-1)bookScroll(true,false);
-  else if(before&&scrollY>0&&frame===-1)window.scrollTo({top:before.offsetTop+book.offsetTop+before.offsetHeight*local,behavior:'instant'})
+ // Запоминаем точку внутри листа ДО смены пропорций окна. После поворота
+ // координата по всей странице уже указывает на другой лист.
+ const papers=sheets.map(s=>s.querySelector('.paper'));
+ const format=()=>pocket.matches?'portrait':widePage.matches?'wide':'regular';
+ let mode=format(),width=innerWidth,height=innerHeight,position=null,pending=0,restored=null;
+ function bookmark(){
+  pending=0;
+  if(frame!==-1||width!==innerWidth||height!==innerHeight||mode!==format())return;
+  // Не накапливаем округление scrollY до целого пикселя при повторных поворотах.
+  if(restored!==null&&Math.abs(scrollY-restored)<.6)return;
+  restored=null;
+  if(scrollY<=1){position=null;return}
+  if(atCinema()){position='cinema';return}
+  let distance=Infinity;
+  for(const sheet of papers){
+   const r=sheet.getBoundingClientRect(),where=height/2-r.top;
+   const d=Math.max(0,-where,where-r.height);
+   if(r.height>0&&d<distance){
+    distance=d;
+    position={sheet,ratio:where/r.height}
+   }
+   if(distance===0)break
+  }
  }
+ function remember(){
+  if(!pending)pending=requestAnimationFrame(bookmark)
+ }
+ function newFormat(){
+  const next=format(),changed=next!==mode;
+  if(!changed&&width===innerWidth&&height===innerHeight)return;
+  const moved=width!==innerWidth||changed||Math.abs(height-innerHeight)>height*.27;
+  width=innerWidth;height=innerHeight;mode=next;
+  if(changed){
+   const target=leafOrigin?.closest('.leaf'),number=leafOrigin?.dataset.shot;
+   sheets.forEach((s,i)=>{if(!i||s.querySelector('svg.artwork').getAttribute('width')!==(pocket.matches?'960':'1600'))paintSheet(s,i)});
+   if(leafOrigin&&!leafOrigin.isConnected)leafOrigin=target?.querySelector('[role=button][data-shot="'+number+'"]')||target?.querySelector('.decompose');
+  }
+  if(frame===-1){
+   if(position==='cinema')bookScroll(true,false);
+   else if(moved&&position){
+    const r=position.sheet.getBoundingClientRect();
+    window.scrollTo({top:scrollY+r.top+r.height*position.ratio-height/2,behavior:'instant'});
+    restored=scrollY
+   }else if(moved&&!position)bookScroll(false,false);
+   remember()
+  }
+ }
+ bookmark();
+ window.addEventListener('scroll',remember,{passive:true});
+ window.addEventListener('resize',newFormat,{passive:true});
  for(const test of [pocket,widePage])test.addEventListener('change',newFormat);
  book.addEventListener('click',ev=>{
   const selected=ev.target.closest('[data-shot]');
@@ -1149,6 +1212,7 @@ function initAlbum(){
   }
  })
 }
+
 // Вся геометрия масок задана в пикселях исходных фотографий.
 // Один негатив можно напечатать в нескольких местах, в том числе в отражении.
 const nsBook='http://www.w3.org/2000/svg';
@@ -1164,7 +1228,7 @@ const dimPhoto=n=>[4,7,8].includes(n)?[1280,853]:[1,10,13,14,17,18].includes(n)?
 const rect=(x,y,w,h)=>'M'+x+' '+y+'h'+w+'v'+h+'h-'+w+'Z';
 const ink='grayscale(1) contrast(1.09)',silver='grayscale(1) contrast(1.14) brightness(1.08)',neutral='saturate(.75) contrast(1.03)';
 const pocket=matchMedia('(max-width: 640px) and (orientation: portrait)');
-const widePage=matchMedia('(min-aspect-ratio: 3/2) and (min-width:800px)');
+const widePage=matchMedia('(min-aspect-ratio: 3/2) and (min-width:800px), (min-aspect-ratio: 3/2) and (max-height:520px)');
 const portraitBox=[[960, 1580], [960, 1170], [960, 1180], [960, 1180], [960, 1270], [960, 1180], [960, 1190], [960, 1170], [960, 1180]];
 function paintSheet(s,i){
  const portrait=pocket.matches,wide=widePage.matches;
@@ -1262,13 +1326,22 @@ function drawLeaf(s,i){
   }
  };
 }
+
+// Правый край ленты второго снимка и левый край третьего.
+function joinRibbon(shape,middle,front){
+ const [x,y,z]=middle,[u,v,k]=front;
+ const left=x+692*z,right=u+1.5*k;
+ if(left>=right)return;
+ const mid=y+737.5*z,end=v+1121*k;
+ shape('M'+left+' '+(mid-3.6*z)+'L'+right+' '+(end-8.8*k)+'V'+(end+8.8*k)+'L'+left+' '+(mid+3.6*z)+'Z','#100f0e');
+}
 // I. В одном коридоре виден другой. Кромки колонн и лента выходят за прямоугольник.
 function walkway({print,shape,portrait,wide}){
  const columnA='M159 274C160 259 222 260 242 279L248.6 786Q248 790 245 791L244.8 802Q213 814 169 804L168 793L165.7 788Z';
  const columnB='M661 277C666 261 732 256 742 271L731.5 793L729 795L729 806Q683 813 655 805L654 793L652 790Z';
  const lights='M244 0H376L473.2 530H456ZM465.8 0H598L503 530H485Z';
  if(portrait||wide)return openingAlt({print,shape,columnA,columnB,lights,portrait});
- const a=[712,28,.853], b=[48,358,.70],c=[506,178,.630];
+ const a=[712,28,.853], b=[48,358,.70],c=[506,358+.70*740-1121*.630,.630];
  const hall='M159 146H960V1080H159Z';
  const middle='M0 257H853V978H0Z';
  const close='M34 427 C44 418 103 420 133 428 L133 493L188 493L188 530L853 530V1280H0V829L24 828Z';
@@ -1286,11 +1359,154 @@ function walkway({print,shape,portrait,wide}){
  // Изгиб чёрной ленты продолжается поверх всех трёх отпечатков.
  const tape='M0 1112 L208 1123L405 1143L421 1138L434 1143Q620 1132 853 1135L853 1155Q620 1154 435 1150L437 1160L411 1166L409 1149L220 1143L0 1130Z';
  print(3,...c,tape,{pass:true,filter:neutral});
- print(3,1540,178,.630,'M0 1112L390 1141L390 1149L0 1130Z',{matrix:'matrix(1.46 0 0 .63 1042.8 192.4)',pass:true,filter:ink});
+ print(3,0,0,1,'M0 1112L390 1141L390 1149L0 1130Z',{matrix:'matrix(1.46 0 0 .63 1042.8 '+(c[1]+24*c[2])+')',pass:true,filter:ink});
 }
+// III. Маленький проём в красном пролёте заполнен тем же видом вниз,
+// который виден слева. Перила ближнего окна идут перед ним.
+function well({print,shape,portrait}){
+ const shaft=[36,14,.77],red=[392,334,.786],windowSide=[1004,-53,.629];
+ const railing='M0 0H901L1208 62L1168 73L1280 504V851L1256 845L1101 186C736 154 405 124 90 110L184 853H0Z';
+ const aperture='M687 449L967 435L1057 819C900 804 743 814 663 829Q684 709 687 605Z';
+ const wood='M60 686C27 667 52 590 101 614L853 1094V1218Z';
+ const railWhite='M664 430L699 425L980 414L1078 824L1056 820L967 435L688 450L686 630L664 829L605 840L641 649Z';
+ const crimson='saturate(.91) contrast(1.05) hue-rotate(11deg)';
+ if(portrait){
+  print(7,-66,46,.687,rect(163,0,1080,795),{filter:ink});
+  print(9,391,83,.629,rect(152,165,701,1115),{filter:ink});
+  print(8,19,402,.633,railing,{filter:crimson,pass:true,opacity:.33});
+  print(8,58,468,.633,railing,{filter:crimson,pass:true,opacity:.62});
+  print(7,0,0,.33,'M0 0H1240V853H0Z',{matrix:'matrix(0 .262 -.34 .004 791 745)',filter:ink,duplicate:true});
+  print(8,97,534,.633,rect(0,0,1280,853)+aperture,{filter:crimson});
+  print(9,391,83,.629,wood,{filter:neutral,duplicate:true});
+  return
+ }
+ print(7,...shaft,rect(42,0,1238,815),{filter:ink});
+ print(9,...windowSide,rect(0,164,853,1116),{filter:ink});
+ print(8,182,234,.786,railing,{filter:crimson,pass:true,opacity:.36});
+ print(8,287,284,.786,railing,{filter:crimson,pass:true,opacity:.64});
+ print(7,1190,500,.342,'M0 0H1240V853H0Z',{matrix:'matrix(0 .305 -.403 .006 1240 615)',filter:ink,duplicate:true});
+ print(8,...red,rect(0,0,1280,853)+aperture,{filter:crimson});
+ print(8,...red,railWhite,{filter:ink,opacity:.22,pass:true});
+ print(9,1004,-98,.629,wood,{filter:ink,opacity:.32,pass:true});
+ print(9,...windowSide,wood,{filter:'saturate(.68) contrast(1.08)',duplicate:true});
+}
+// IV. Поднятые над дверью плоскости потолка. У каждого крыла
+// своя зеркальная плоскость. Нижняя линия света проходит через обе.
+function beams({print,shape,portrait,W}){
+ const z=portrait?.6:.602;
+ const doors=[W/2-467.5*z,portrait?397:259,z];
+ const canopy='M0 0H853V946L733 1088L706 1092L574 1033L521 925L477 840L450 799L323 522L137 262L0 140Z';
+ const rib='M196 0L771 0L711 84L490 796L468 806L444 781L320 520L175 119Z';
+ const threshold='M0 603H960V1280H0Z';
+ const a='grayscale(1) contrast(1.09)', lit='grayscale(1) brightness(1.09) contrast(1.08)';
+ const rig='M0 853H60L66 827L74 826V777H170L178 766L219 770L270 776L273 814H313L322 837L338 853H456L465 820L477 783L485 801L494 854H692L707 829H755V808H802L806 854L853 858V905H826L846 978L828 992L790 961V925L784 927L778 956L745 957L739 925L722 914L729 983L712 997L647 973L655 947L675 940L675 919H647L641 975L620 987L594 983L570 961L579 923L573 905L555 901L537 914L568 918L559 993L538 1016H488L481 1008L490 918L498 910L472 906V1003L446 1022L392 1023L384 995L386 919L401 913L399 901L369 907L373 986L349 1025L291 1027L280 1020L286 919L299 915L300 899H255L249 1043H173L165 915L185 908V899H125V996L108 1021H37V928L0 928Z';
+ if(portrait){
+  print(12,480,127,.716,rect(0,30,623,1100),{filter:a,flipX:true,duplicate:true});
+  print(12,480,127,.716,rect(0,30,623,1100),{filter:a});
+  print(11,0,43,.563,canopy,{filter:a,opacity:.89});
+  print(11,960,43,.563,canopy,{flipX:true,filter:a,opacity:.89,duplicate:true});
+  print(11,178,43,.63,rib,{filter:lit,opacity:.32,blend:'screen',pass:true});
+  print(11,782,43,.63,rib,{flipX:true,filter:lit,opacity:.32,blend:'screen',pass:true});
+  print(10,...doors,threshold,{filter:neutral});
+  print(12,480,127,.716,rig,{filter:a,flipX:true,duplicate:true});
+  print(12,480,127,.716,rig,{filter:a,duplicate:true});
+  return;
+ }
+ // Граница двух экспозиций совпадает со средней осью двери.
+ print(12,800,-22,.745,rect(0,104,853,1176),{filter:a,flipX:true,duplicate:true});
+ print(12,800,-22,.745,rect(0,104,853,1176),{filter:a});
+ print(11,70,43,.856,canopy,{filter:a,opacity:.93});
+ print(11,1530,43,.856,canopy,{flipX:true,filter:a,opacity:.93,duplicate:true});
+ print(11,392,43,.789,rib,{filter:lit,opacity:.41,blend:'screen',pass:true});
+ print(11,1208,43,.789,rib,{flipX:true,filter:lit,opacity:.41,blend:'screen',pass:true});
+ print(10,...doors,threshold,{filter:'saturate(.75)'});
+ print(12,800,-22,.745,rig,{filter:a,flipX:true,duplicate:true});
+ print(12,800,-22,.745,rig,{filter:a,duplicate:true});
+}
+// VI. Общий переплёт окна. За матовым стеклом виден коридор с первого кадра.
+function panes({print,shape,portrait}){
+ // На большом листе три оконные перекладины продолжают друг друга.
+ // На узком левая перекладина совпадает с верхней, подоконник с нижней.
+ const seats=portrait?[36,224,.71]:[461,24,.753];
+ const [x,y,z]=seats,edge=x+598*z,ysill=y+909*z;
+ const far=portrait?[58,9,.731]:[56,y+510*z-563*.666,.666];
+ const line=portrait?far[1]+545*far[2]:y+504*z;
+ const scale=portrait?(ysill-line)/(1191-236):.626;
+ const snow=[edge,line-scale*236,scale];
+ const inner=[x+162*z,y+73*z,z];
+ const windowCut='M169 397L437 394L439 500L168 504ZM462 393L581 392L584 486L462 491ZM170 528L438 522L446 900L171 902ZM462 523L589 519L598 893L468 895Z';
+ const metal='M439 0H491L491 210H960V258H491L494 1165H960V1218H0V1166H444L441 261L0 265V216H440Z';
+ const cross='M169 506L441 501L439 392H462L462 491L588 489L590 520L462 523L468 918H445L438 523L169 529Z';
+ if(portrait){
+  print(17,...far,rect(0,50,960,(snow[1]+1218*scale-far[1])/far[2]-50),{filter:neutral});
+  print(18,...snow,rect(0,0,960,1218),{filter:ink});
+  print(18,...inner,rect(0,307,437,565),{filter:ink,pass:true});
+  print(16,...seats,rect(0,0,853,1280)+windowCut,{filter:'saturate(1.09)'});
+  print(17,...far,rect(0,346,799,569),{filter:ink,opacity:.59,duplicate:true,fade:[0,325,0,824,1,0]});
+  print(18,...snow,rect(0,0,392,1218),{filter:ink,opacity:.54,duplicate:true,fade:[0,0,368,0,0,1]});
+  print(1,x+169*z,y+397*z,429*z/960,rect(0,0,960,1140),{filter:ink,opacity:.54,pass:true,blend:'multiply',move:'memory',fade:[0,650,0,1140,1,0]});
+  print(16,...seats,cross,{filter:neutral,duplicate:true});
+  print(18,...snow,metal,{filter:ink,duplicate:true});
+  return
+ }
+ print(17,...far,rect(0,74,959,1114),{filter:neutral});
+ print(17,1544,far[1],far[2],rect(100,74,860,1114),{filter:ink,flipX:true,duplicate:true});
+ print(18,...snow,rect(0,0,960,1216),{filter:'saturate(.64) contrast(1.04)'});
+ print(18,...inner,rect(0,307,437,565),{filter:'grayscale(.4) brightness(1.14)',pass:true});
+ print(16,...seats,rect(0,0,853,1280)+windowCut,{filter:'saturate(1.15) contrast(1.025)'});
+ print(17,...far,rect(610,74,312,1114),{filter:ink,opacity:.68,duplicate:true,fade:[635,0,934,0,1,0]});
+ print(18,...snow,rect(0,0,316,1100),{filter:ink,opacity:.66,duplicate:true,fade:[0,0,313,0,0,1]});
+ print(1,x+169*z,y+397*z,429*z/960,rect(0,0,960,1140),{filter:ink,opacity:.61,pass:true,blend:'multiply',move:'memory',fade:[0,601,0,1140,1,0]});
+ print(16,...seats,'M0 1048L152 938L265 966L256 1280H0ZM527 1038L679 935L782 1102L853 1193V1280H526Z',{filter:'saturate(1.15) contrast(1.025)',duplicate:true,fade:[0,940,0,1160]});
+ print(16,...seats,cross,{filter:neutral,duplicate:true});
+ print(18,...snow,metal,{filter:ink,duplicate:true});
+}
+// У широкой и вертикальной обложек разные точки схода.
+// Меняется положение отпечатков, их пропорции сохраняются.
+function openingAlt({print,shape,columnA,columnB,lights,portrait}){
+ const col=portrait?[90,401,.856]:[689,12,.881];
+ const middle=portrait?[-48,772,.756]:[72,283,.578];
+ const k=portrait?.593:.47;
+ const front=[portrait?549:487,middle[1]+737.5*middle[2]-1121*k,k];
+ const [x,y,z]=col,[fx,fy,fz]=front;
+ const [b,c,d]=middle;
+ const curtain=portrait?'M0 245H960V959H0Z':'M159 124H960V846H159Z';
+ const first='M35 426C43 418 102 421 132 428L132 491L187 493L188 542L853 542V1280H0V929L23 929Z';
+ const floor=portrait?rect(0,250,852,718):rect(0,221,853,683);
+ print(1,...col,curtain,{filter:ink});
+ print(1,...col,lights,{filter:ink,pass:true});
+ if(portrait){
+  print(1,317,y,z,rect(192,245,177,714),{flipX:true,pass:true,filter:ink,opacity:.46});
+  print(1,...col,columnA,{filter:ink,duplicate:true});
+ }else{
+  print(1,578,y,z,rect(159,124,165,722),{filter:ink,opacity:.31,pass:true,fade:[156,0,292,0]});
+ }
+ print(2,...middle,floor,{filter:'saturate(.58) contrast(1.05)'});
+ if(!portrait)print(2,234,c,d,rect(122,221,290,683),{flipX:true,filter:ink,pass:true,opacity:.65,fade:[117,0,442,0,1,.04]});
+ print(3,...front,first,{filter:neutral});
+ print(3,...front,portrait?'M298 0H581L426 626H392Z':'M374 503H463L427 626H392Z',{filter:neutral,pass:true,fade:portrait?[0,86,0,471,.06,1]:''});
+ if(!portrait){
+  print(1,...col,rect(212,380,162,466),{filter:ink,duplicate:true,fade:[239,0,352,0,.7,1]});
+  print(1,x-81,y,z,columnA,{filter:ink,opacity:.31,pass:true,move:'glint'});
+  print(1,...col,columnA,{filter:ink,duplicate:true});
+ }else{
+  print(1,x+126,y,z,columnB,{filter:ink,opacity:.32,pass:true,move:'glint'});
+  print(1,...col,columnB,{filter:ink,duplicate:true,fade:[0,520,0,810,1,.12]});
+ }
+ const ribbon='M0 1112L198 1121L404 1140L421 1138L434 1143Q584 1132 853 1135L853 1155Q620 1154 435 1150L437 1160L411 1166L409 1149L220 1143L0 1130Z';
+ print(3,...front,ribbon,{filter:ink,pass:true});
+ joinRibbon(shape,middle,front);
+ if(portrait)return;
+ const tail=fx+853*fz;
+ const ext=1600-tail;
+ print(3,tail-.4,fy+24*fz,fz,'M0 1112L385 1141L385 1149L0 1130Z',{matrix:'matrix('+[(ext+.4)/385,0,0,fz,tail-.4,fy+24*fz].join(' ')+')',pass:true,filter:ink});
+}
+
+
+
 // За лентой. Контур снятого человека повторяется как последовательная экспозиция.
 // Стекло и колонны перекрывают промежуточные силуэты.
-function crossing({print,portrait,shape,W,H}){
+function crossing({print,portrait,shape,group,W,H}){
  const person='M549 820Q546 818 551 813L553 807L551 804L555 800L557 785L556 782L559 775L557 773L561 761L560 749L562 744L561 723L560 718L562 712L559 701L560 696L551 684L553 677L557 662L563 650L574 645L573 639L576 633Q572 629 573.5 621Q575 606 590 608Q601 609 601 622L600 628L601 631L599 633L599 637L602 641L600 644L608 649L611 656L612 668L612.5 676L608 681L608 695L609 702L614 703L613.5 726L612 748L613 758L607 758L602 774L600 790L599 804L597 806L599 814L605 817L605 820L582 820L581 807L579 801L581 773L583 761L580 769L578 786L571 798L567 802L569 809L565 813L561 815L559 821Z';
  const strip='M0 1112Q239 1126 409 1144L418 1139L424 1139L435 1144Q588 1134 853 1135L853 1155Q675 1154 435 1150L437 1159L412 1165L410 1155L413 1149Q250 1142 0 1130Z';
  const frame='M0 343L258 365V348L378 362V379L940 435L940 1200H0Z';
@@ -1298,8 +1514,9 @@ function crossing({print,portrait,shape,W,H}){
  const place=(footX,footY,z,opacity,move='',main=false)=>{
   const x=footX-581*z,y=footY-820*z;
   const shadow='matrix('+[z,0,-.32*z,-z*.62,x+.32*z*820,footY+.62*z*820].join(' ')+')';
-  print(2,0,0,1,person,{matrix:shadow,pass:true,filter:'brightness(.36) grayscale(1)',opacity:.28*opacity,fade:[0,690,0,820,0,1]});
-  print(2,x,y,z,person,{filter:main?'saturate(.58) contrast(1.11)':ink,opacity,duplicate:!main,move});
+  const into=group(move?{class:move}:{});
+  print(2,0,0,1,person,{into,matrix:shadow,pass:true,filter:'brightness(.36) grayscale(1)',opacity:.28*opacity,fade:[0,690,0,820,0,1]});
+  print(2,x,y,z,person,{into,filter:main?'saturate(.58) contrast(1.11)':ink,opacity,duplicate:!main});
  };
  if(portrait){
   print(17,48,-135,.901,rect(0,218,960,1062),{filter:minimal});
@@ -1332,43 +1549,43 @@ function crossing({print,portrait,shape,W,H}){
  print(17,1545,yy,z,rect(259,351,116,516),{filter:minimal,flipX:true,duplicate:true});
  print(3,0,0,1,strip,{matrix:'matrix(1.854 0 0 1.28 10 -932)',filter:ink,pass:true});
 }
-// Поворот. Основу лестницы оставляем на месте. Левое окно и правый марш
-// видны в разных проёмах. Перекрытия проходят по границам самого бетона.
-function roundTurn({print,portrait,shape,defs,svg}){
- const outer='M67 939C71 867 85 708 90 641C94 568 239 504 355 469C481 431 679 398 772 438L783 704';
+// Строим поворот в системе координат балкона. Единственное преобразование
+// подобия совмещает обе кромки, сохраняя пропорции фотографии с лестницей.
+function fitEnds(ax,ay,bx,by,x1,y1,x2,y2){
+ const u=bx-ax,v=by-ay,dx=x2-x1,dy=y2-y1,d=u*u+v*v;
+ const a=(dx*u+dy*v)/d,b=(dy*u-dx*v)/d;
+ return 'matrix('+[a,b,-b,a,x1-a*ax+b*ay,y1-b*ax-a*ay].join(' ')+')'
+}
+function roundTurn({print,portrait,group,defs}){
+ const outer='M67 939C71 867 85 708 90 641C94 568 239 504 355 469C474 434 600 421 664 430C708 436 742 456 772 438L783 704';
  const face=outer+'C632 717 442 754 273 804C149 842 70 883 67 939Z';
  const shell=outer+'C657 713 512 756 443 811C435 886 435 1024 435 1118C382 1095 236 1071 139 1017Q65 979 67 939Z';
- const cutGlass='M0 524L115 614L425 794L432 981L435 1117L437 1152L0 1143Z';
+ const cutGlass='M34 562L115 614L425 794L432 981L435 1117L437 1152L52 1164Z';
  const pillar='M183 0H368L375 245L374 676L368 853H180L182 671Z';
  const near='M694 0H966L965 505L693 585Z';
  const marble='saturate(.58) contrast(1.05) brightness(1.04)';
  const ash='grayscale(.93) brightness(1.115) contrast(1.07)';
  const blade='grayscale(.40) contrast(1.09) brightness(1.095)';
- const c=portrait?[-129,142,.815]:[88,153,.776];
- const b=portrait?[268,33,.768]:[666,-109,.942];
- const a=portrait?[127,57,.841]:[415,-56,.882];
- const right=portrait?'M0 0H853V1222H0Z':'M0 198H853V1030H0Z';
+ const c=portrait?[-139,165,.878]:[88,153,.776];
+ const [x,y,z]=portrait?[230,60,.97]:[666,-109,.942];
+ const matrix=fitEnds(772,438,783,704,466.5,496,469,721.5);
+ const right=portrait?rect(0,0,711,1030):rect(0,198,853,832);
  print(4,...c,rect(portrait?209:0,0,portrait?756:965,853),{filter:marble});
- print(5,...b,right,{filter:ash});
+ const into=group({transform:'translate('+x+' '+y+') scale('+z+')'});
+ print(5,0,0,1,right,{filter:ash,into});
  if(!portrait){
-  print(5,...b,'M55 120H813L746 198H68Z',{filter:ash,duplicate:true});
+  print(5,0,0,1,'M55 120H813L745 199H68Z',{filter:ash,duplicate:true,into});
   print(4,...c,near,{filter:marble,duplicate:true});
-  print(6,...a,cutGlass,{filter:blade,duplicate:true});
- }else{
-  print(6,...a,cutGlass,{filter:blade,duplicate:true});
  }
- // Тень у самого сгиба отделяет бетон от стекла.
+ const stair={matrix,filter:blade,into};
+ print(6,0,0,1,cutGlass,{...stair,duplicate:true});
  const blur=sv(defs,'filter',{id:'softTurn',x:'-24%',y:'-24%',width:'150%',height:'156%'});
  sv(blur,'feGaussianBlur',{stdDeviation:9.5});
- shape(face,'#181917',{transform:'translate('+(a[0]+3)+' '+(a[1]+6)+') scale('+a[2]+')',opacity:'.23',filter:'url(#softTurn)'});
- print(6,...a,shell,{filter:blade});
- if(!portrait){
-  print(4,...c,portrait?rect(209,0,164,853):pillar,{filter:marble,duplicate:true});
-  print(6,...a,face,{filter:blade,duplicate:true});
- }else{
-  print(4,...c,portrait?rect(209,0,164,853):pillar,{filter:marble,duplicate:true});
-  print(6,...a,face,{filter:blade,duplicate:true});
- }
+ sv(into,'path',{d:face,fill:'#181917',transform:'translate(2 5) '+matrix,opacity:'.2',filter:'url(#softTurn)','pointer-events':'none','aria-hidden':'true'});
+ print(6,0,0,1,shell,stair);
+ print(4,...c,portrait?rect(209,0,164,853):pillar,{filter:marble,duplicate:true});
+ const front=group({transform:into.getAttribute('transform')});
+ print(6,0,0,1,face,{...stair,into:front,duplicate:true});
 }
 // За дверью. Лестничный колодец работает как наличник. На месте
 // матовых стёкол остаются два прозрачных выреза, а за дверями — первый коридор.
@@ -1382,11 +1599,12 @@ function doorway({print,portrait,shape,W}){
  // Створки, стекло и отражение привязаны к одному неподвижному проёму.
  const z=portrait?1.32:1.393,top=portrait?284:169,mid=W/2,slot=portrait?157:179;
  const xL=mid-slot-466*z,xR=mid+slot-466*z,y=top-714*z;
- const hall=portrait?[135,65,.72]:[424,49,.783];
+ const hall=portrait?[67.2,69,.86]:[424,49,.783];
  if(portrait){
-  print(7,0,0,1,rect(0,0,1280,853),{matrix:'matrix(0 .913 -1.006 0 910 50)',filter:bw});
-  print(7,0,0,1,rect(193,312,893,200),{matrix:'matrix(0 1.15 -1.402 0 1060 -128)',filter:silver,duplicate:true});
-  print(1,...hall,'M131 116H829V1150L913 1274H47L131 1150Z',{filter:ink});
+  print(7,0,0,1,rect(0,0,1280,853),{matrix:'matrix(0 .91 -1.006 0 910 53)',filter:bw,fade:[1050,0,1270,0,1,0]});
+  print(7,0,0,1,rect(193,312,893,200),{matrix:'matrix(0 1.15 -1.402 0 1060 -128)',filter:silver,duplicate:true,fade:[800,0,1086,0,1,0]});
+  print(1,...hall,'M192 116H768V1006L935 1277H25L192 1006Z',{filter:ink});
+  print(1,...hall,'M244 0H376L473 531H456ZM466 0H598L503 531H485Z',{filter:ink,duplicate:true});
  }else{
   print(7,-233,-76,1.425,rect(199,131,1049,514),{filter:bw});
   print(7,-233,-76,1.425,rails,{filter:bw,duplicate:true});
@@ -1426,8 +1644,9 @@ function audience({print,portrait,shape,W,H}){
   print(16,...hull,rect(0,207,853,964),{filter:'saturate(.94) contrast(1.06)'});
   print(12,...lamps,top.replace('535','477'),{filter:dark});
   print(16,...hull,chairs,{duplicate:true,filter:neutral});
-  print(13,44,55,.908,row,{filter:dark});
-  print(13,44,55,.908,back,{filter:mustard,duplicate:true});
+  const crowd=[44,19,853*hull[2]/913];
+  print(13,...crowd,row,{filter:dark});
+  print(13,...crowd,back,{filter:mustard,duplicate:true});
  }else{
   print(16,60,-420,.917,rect(0,654,853,626),{filter:'saturate(.71) contrast(1.07)'});
   print(16,1540,-420,.917,rect(0,654,853,626),{filter:'saturate(.71) contrast(1.07)',flipX:true,duplicate:true});
@@ -1443,67 +1662,6 @@ function audience({print,portrait,shape,W,H}){
 
 
 
-// III. Маленький проём в красном пролёте заполнен тем же видом вниз,
-// который виден слева. Перила ближнего окна идут перед ним.
-function well({print,shape,portrait}){
- const shaft=[36,14,.77],red=[392,334,.786],windowSide=[1004,-53,.629];
- const railing='M0 0H901L1208 62L1168 73L1280 504V851L1256 845L1101 186C736 154 405 124 90 110L184 853H0Z';
- const aperture='M687 449L967 435L1057 819C900 804 743 814 663 829Q684 709 687 605Z';
- const wood='M60 686C27 667 52 590 101 614L853 1094V1218Z';
- const railWhite='M664 430L699 425L980 414L1078 824L1056 820L967 435L688 450L686 630L664 829L605 840L641 649Z';
- const crimson='saturate(.91) contrast(1.05) hue-rotate(11deg)';
- if(portrait){
-  print(7,-66,46,.687,rect(163,0,1080,795),{filter:ink});
-  print(9,391,83,.629,rect(152,165,701,1115),{filter:ink});
-  print(8,-74,418,.64,railing,{filter:crimson,pass:true,opacity:.33,move:'banister'});
-  print(8,-6,476,.64,railing,{filter:crimson,pass:true,opacity:.62,move:'banister-in'});
-  print(7,0,0,.33,'M0 0H1240V853H0Z',{matrix:'matrix(0 .262 -.34 .004 759 745)',filter:ink,duplicate:true});
-  print(8,62,534,.64,rect(0,0,1280,853)+aperture,{filter:crimson});
-  print(9,391,83,.629,wood,{filter:neutral,duplicate:true});
-  return
- }
- print(7,...shaft,rect(42,0,1238,815),{filter:ink});
- print(9,...windowSide,rect(0,164,853,1116),{filter:ink});
- print(8,182,234,.786,railing,{filter:crimson,pass:true,opacity:.36,move:'banister'});
- print(8,287,284,.786,railing,{filter:crimson,pass:true,opacity:.64,move:'banister-in'});
- print(7,1190,500,.342,'M0 0H1240V853H0Z',{matrix:'matrix(0 .305 -.403 .006 1240 615)',filter:ink,duplicate:true});
- print(8,...red,rect(0,0,1280,853)+aperture,{filter:crimson});
- print(8,...red,railWhite,{filter:ink,opacity:.22,pass:true});
- print(9,1004,-98,.629,wood,{filter:ink,opacity:.32,pass:true});
- print(9,...windowSide,wood,{filter:'saturate(.68) contrast(1.08)',duplicate:true});
-}
-// IV. Поднятые над дверью плоскости потолка. У каждого крыла
-// своя зеркальная плоскость. Нижняя линия света проходит через обе.
-function beams({print,shape,portrait}){
- const doors=[522,259,.602];
- const canopy='M0 0H853V946L733 1088L706 1092L574 1033L521 925L477 840L450 799L323 522L137 262L0 140Z';
- const rib='M196 0L771 0L711 84L490 796L468 806L444 781L320 520L175 119Z';
- const threshold='M0 603H960V1280H0Z';
- const a='grayscale(1) contrast(1.09)', lit='grayscale(1) brightness(1.09) contrast(1.08)';
- const rig='M0 853H60L66 827L74 826V777H170L178 766L219 770L270 776L273 814H313L322 837L338 853H456L465 820L477 783L485 801L494 854H692L707 829H755V808H802L806 854L853 858V905H826L846 978L828 992L790 961V925L784 927L778 956L745 957L739 925L722 914L729 983L712 997L647 973L655 947L675 940L675 919H647L641 975L620 987L594 983L570 961L579 923L573 905L555 901L537 914L568 918L559 993L538 1016H488L481 1008L490 918L498 910L472 906V1003L446 1022L392 1023L384 995L386 919L401 913L399 901L369 907L373 986L349 1025L291 1027L280 1020L286 919L299 915L300 899H255L249 1043H173L165 915L185 908V899H125V996L108 1021H37V928L0 928Z';
- if(portrait){
-  print(12,480,127,.716,rect(0,30,623,1100),{filter:a,flipX:true,duplicate:true});
-  print(12,480,127,.716,rect(0,30,623,1100),{filter:a});
-  print(11,0,43,.563,canopy,{filter:a,opacity:.89});
-  print(11,960,43,.563,canopy,{flipX:true,filter:a,opacity:.89,duplicate:true});
-  print(11,178,43,.63,rib,{filter:lit,opacity:.32,blend:'screen',pass:true,move:'beam'});
-  print(11,782,43,.63,rib,{flipX:true,filter:lit,opacity:.32,blend:'screen',pass:true,move:'beam'});
-  print(10,203,397,.6,threshold,{filter:neutral});
-  print(12,480,127,.716,rig,{filter:a,flipX:true,duplicate:true});
-  print(12,480,127,.716,rig,{filter:a,duplicate:true});
-  return;
- }
- // Граница двух экспозиций совпадает со средней осью двери.
- print(12,800,-22,.745,rect(0,104,853,1176),{filter:a,flipX:true,duplicate:true});
- print(12,800,-22,.745,rect(0,104,853,1176),{filter:a});
- print(11,70,43,.856,canopy,{filter:a,opacity:.93});
- print(11,1530,43,.856,canopy,{flipX:true,filter:a,opacity:.93,duplicate:true});
- print(11,392,43,.789,rib,{filter:lit,opacity:.41,blend:'screen',pass:true,move:'beam'});
- print(11,1208,43,.789,rib,{flipX:true,filter:lit,opacity:.41,blend:'screen',pass:true,move:'beam'});
- print(10,...doors,threshold,{filter:'saturate(.75)'});
- print(12,800,-22,.745,rig,{filter:a,flipX:true,duplicate:true});
- print(12,800,-22,.745,rig,{filter:a,duplicate:true});
-}
 // V. У стола. Фрагменты фотографии №13. Обрезанные кромки и
 // закрытые передним рядом ножки взяты с соседних участков того же снимка.
 function books({print,shape,portrait,defs,group,W}){
@@ -1613,76 +1771,6 @@ function books({print,shape,portrait,defs,group,W}){
  };
  makeSeat(353,606,seats*.958,true);
  makeSeat(837,661,seats,false);
-}
-
-// VI. Общий переплёт окна. За матовым стеклом виден коридор с первого кадра.
-function panes({print,shape,portrait}){
- const seats=[461,24,.753],far=[56,63,.666],snow=[932,257,.626];
- const windowCut='M169 397L437 394L439 500L168 504ZM462 393L581 392L584 486L462 491ZM170 528L438 522L446 900L171 902ZM462 523L589 519L598 893L468 895Z';
- const metal='M439 0H491L491 210H960V258H491L494 1165H960V1218H0V1166H444L441 261L0 265V216H440Z';
- const cross='M169 506L441 501L439 392H462L462 491L588 489L590 520L462 523L468 918H445L438 523L169 529Z';
- if(portrait){
-  const chair=[36,224,.71];
-  print(17,58,-26,.731,rect(0,94,960,1108),{filter:neutral});
-  print(18,449,239,.5,rect(0,0,960,1218),{filter:ink});
-  print(18,148,259,.717,rect(0,329,437,545),{filter:ink,pass:true});
-  print(16,...chair,rect(0,0,853,1280)+windowCut,{filter:'saturate(1.09)'});
-  print(17,58,-26,.731,rect(0,346,799,569),{filter:ink,opacity:.59,duplicate:true,fade:[0,325,0,824,1,0]});
-  print(18,449,239,.5,rect(0,0,392,1218),{filter:ink,opacity:.54,duplicate:true,fade:[0,0,368,0,0,1]});
-  print(1,154,500,.316,rect(0,0,950,1190),{filter:ink,opacity:.54,pass:true,blend:'multiply',move:'memory',fade:[0,650,0,1140,1,0]});
-  print(16,...chair,cross,{filter:neutral,duplicate:true});
-  print(18,449,239,.5,metal,{filter:ink,duplicate:true});
-  return
- }
- print(17,...far,rect(0,74,959,1114),{filter:neutral});
- print(17,1544,63,.666,rect(100,74,860,1114),{filter:ink,flipX:true,duplicate:true});
- print(18,...snow,rect(0,0,960,1216),{filter:'saturate(.64) contrast(1.04)'});
- print(18,581,72,.761,rect(0,313,437,570),{filter:'grayscale(.4) brightness(1.14)',pass:true});
- print(16,...seats,rect(0,0,853,1280)+windowCut,{filter:'saturate(1.15) contrast(1.025)'});
- print(17,...far,rect(610,74,312,1114),{filter:ink,opacity:.68,duplicate:true,fade:[635,0,934,0,1,0]});
- print(18,...snow,rect(0,0,316,1100),{filter:ink,opacity:.66,duplicate:true,fade:[0,0,313,0,0,1]});
- print(1,589,309,.332,rect(0,30,960,1192),{filter:ink,opacity:.61,pass:true,blend:'multiply',move:'memory',fade:[0,601,0,1192,1,0]});
- print(16,...seats,'M0 1048L152 938L265 966L256 1280H0ZM527 1038L679 935L782 1102L853 1193V1280H526Z',{filter:'saturate(1.15) contrast(1.025)',duplicate:true,fade:[0,940,0,1160]});
- print(16,...seats,cross,{filter:neutral,duplicate:true});
- print(18,...snow,metal,{filter:ink,duplicate:true});
-}
-// У широкой и вертикальной обложек разные точки схода.
-// Меняется положение отпечатков, их пропорции сохраняются.
-function openingAlt({print,shape,columnA,columnB,lights,portrait}){
- const col=portrait?[90,401,.856]:[689,12,.881];
- const middle=portrait?[-48,772,.756]:[72,283,.578];
- const front=portrait?[549,657,.593]:[487,181,.47];
- const [x,y,z]=col,[fx,fy,fz]=front;
- const [b,c,d]=middle;
- const curtain=portrait?'M0 245H960V959H0Z':'M159 124H960V846H159Z';
- const first='M35 426C43 418 102 421 132 428L132 491L187 493L188 542L853 542V1280H0V929L23 929Z';
- const floor=portrait?rect(0,250,852,718):rect(0,221,853,683);
- print(1,...col,curtain,{filter:ink});
- print(1,...col,lights,{filter:ink,pass:true});
- if(portrait){
-  print(1,317,y,z,rect(192,245,177,714),{flipX:true,pass:true,filter:ink,opacity:.46});
-  print(1,...col,columnA,{filter:ink,duplicate:true});
- }else{
-  print(1,578,y,z,rect(159,124,165,722),{filter:ink,opacity:.31,pass:true,fade:[156,0,292,0]});
- }
- print(2,...middle,floor,{filter:'saturate(.58) contrast(1.05)'});
- if(!portrait)print(2,234,c,d,rect(122,221,290,683),{flipX:true,filter:ink,pass:true,opacity:.65,fade:[117,0,442,0,1,.04]});
- print(3,...front,first,{filter:neutral});
- print(3,...front,portrait?'M298 0H581L426 626H392Z':'M374 503H463L427 626H392Z',{filter:neutral,pass:true,fade:portrait?[0,86,0,471,.06,1]:''});
- if(!portrait){
-  print(1,...col,rect(212,380,162,466),{filter:ink,duplicate:true,fade:[239,0,352,0,.7,1]});
-  print(1,x-81,y,z,columnA,{filter:ink,opacity:.31,pass:true,move:'glint'});
-  print(1,...col,columnA,{filter:ink,duplicate:true});
- }else{
-  print(1,x+126,y,z,columnB,{filter:ink,opacity:.32,pass:true,move:'glint'});
-  print(1,...col,columnB,{filter:ink,duplicate:true,fade:[0,520,0,810,1,.12]});
- }
- const ribbon='M0 1112L198 1121L404 1140L421 1138L434 1143Q584 1132 853 1135L853 1155Q620 1154 435 1150L437 1160L411 1166L409 1149L220 1143L0 1130Z';
- print(3,...front,ribbon,{filter:ink,pass:true});
- if(portrait)return;
- const tail=fx+853*fz;
- const ext=1600-tail;
- print(3,tail-.4,fy+24*fz,fz,'M0 1112L385 1141L385 1149L0 1130Z',{matrix:'matrix('+[(ext+.4)/385,0,0,fz,tail-.4,fy+24*fz].join(' ')+')',pass:true,filter:ink});
 }
 
 'use strict';
